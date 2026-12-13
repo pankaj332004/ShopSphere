@@ -5,7 +5,7 @@ const crypto = require("crypto");
 const Order = require("../models/models.order");
 const Cart = require("../models/models.cart");
 const Product = require("../models/models.product");
-const AppError = require("../utils/AppError");
+const AppError = require("../utils/appError");
 
 const ALLOWED_ORDER_STATUSES = [
   "PLACED",

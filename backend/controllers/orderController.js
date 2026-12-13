@@ -1,5 +1,5 @@
 // controllers/order.controller.js
-const orderService = require("../services/order.service");
+const orderService = require("../services/orderService");
 const { successResponse } = require("../utils/apiResponse");
 
 async function placeOrder(req, res, next) {
