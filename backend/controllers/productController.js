@@ -1,5 +1,5 @@
 // controllers/productController.js
-const productService = require("../services/product.service");
+const productService = require("../services/productService");
 const { successResponse } = require("../utils/apiResponse");
 
 const createProduct = async (req, res, next) => {

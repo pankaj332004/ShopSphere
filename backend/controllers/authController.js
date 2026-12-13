@@ -1,5 +1,5 @@
 // controllers/authController.js
-const authService = require("../services/auth.service");
+const authService = require("../services/authService");
 const { successResponse } = require("../utils/apiResponse");
 
 const cookieOptions = {

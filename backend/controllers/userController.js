@@ -1,6 +1,6 @@
 // controllers/userController.js
 const jwt = require("jsonwebtoken");
-const userService = require("../services/user.service");
+const userService = require("../services/userService");
 const { successResponse } = require("../utils/apiResponse");
 
 const createToken = (userID) => {
