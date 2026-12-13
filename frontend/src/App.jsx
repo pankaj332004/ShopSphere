@@ -17,6 +17,7 @@ import Orders from "./pages/Orders";
 import OrderDetails from "./pages/OrderDetails";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+import Profile from "./pages/Profile";
 import AddProduct from "./admin/AddProduct";
 import AdminDashboard from "./admin/AdminDashboard";
 import SellerDashboard from "./seller/SellerDashboard";
@@ -59,6 +60,14 @@ function App() {
                     element={
                       <ProtectedRoute>
                         <OrderDetails />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/profile"
+                    element={
+                      <ProtectedRoute>
+                        <Profile />
                       </ProtectedRoute>
                     }
                   />

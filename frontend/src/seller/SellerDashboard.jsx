@@ -18,39 +18,50 @@ export default function SellerDashboard() {
   const [tab, setTab] = useState("products");
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, limit: 15, totalOrders: 0, totalPages: 1 });
+  const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState(null);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
 
     async function fetchSellerWorkspace() {
       try {
         const [prodRes, orderRes] = await Promise.all([
-          api.get("/products/seller/mine"),
+          api.get("/products/seller/mine", { signal: controller.signal }),
           api.get("/orders/seller/orders", {
-            params: statusFilter ? { status: statusFilter } : {},
+            params: {
+              page,
+              limit: 15,
+              ...(statusFilter ? { status: statusFilter } : {}),
+            },
+            signal: controller.signal,
           }),
         ]);
-        if (!active) return;
         setProducts(prodRes.data?.data?.products || []);
         setOrders(orderRes.data?.data || []);
+        setPagination(
+          orderRes.data?.pagination || { page: 1, limit: 15, totalOrders: 0, totalPages: 1 }
+        );
         setError("");
       } catch (err) {
-        if (!active) return;
+        if (err?.code === "ERR_CANCELED") return;
         setError(getErrorMessage(err, "Failed to load seller workspace"));
       } finally {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     }
 
     fetchSellerWorkspace();
     return () => {
-      active = false;
+      controller.abort();
     };
-  }, [statusFilter]);
+  }, [statusFilter, page]);
 
   const handleDeleteProduct = async (productId) => {
     setBusyId(productId);
@@ -118,7 +129,7 @@ export default function SellerDashboard() {
           className={`chip-btn ${tab === "orders" ? "active" : ""}`}
           onClick={() => setTab("orders")}
         >
-          Seller Orders ({orders.length})
+          Seller Orders ({pagination.totalOrders || orders.length})
         </button>
       </div>
 
@@ -215,12 +226,19 @@ export default function SellerDashboard() {
         )
       ) : (
         <div>
-          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "14px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", gap: "12px", flexWrap: "wrap" }}>
+            <span style={{ fontSize: "0.88rem", color: "var(--text-muted)" }}>
+              Showing page {pagination.page} of {Math.max(pagination.totalPages || 1, 1)} ({pagination.totalOrders || 0} total orders)
+            </span>
+
             <select
               className="form-control"
               style={{ maxWidth: "220px" }}
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
             >
               <option value="">All Statuses</option>
               <option value="PLACED">PLACED</option>
@@ -296,6 +314,27 @@ export default function SellerDashboard() {
                   </tbody>
                 </table>
               </div>
+            </div>
+          )}
+
+          {(pagination.totalPages || 1) > 1 && (
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "14px" }}>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={page >= (pagination.totalPages || 1)}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Next
+              </button>
             </div>
           )}
         </div>

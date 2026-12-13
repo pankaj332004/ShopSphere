@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { FiPlus, FiTrash2 } from "react-icons/fi";
+import { FiEdit2, FiPlus, FiTrash2, FiX } from "react-icons/fi";
 import api, { formatCurrency, getErrorMessage, getImageUrl } from "../api/axios";
 import OrderStatusBadge from "../components/OrderStatusBadge";
 import { useToast } from "../context/hooks";
@@ -17,12 +17,16 @@ export default function AdminDashboard() {
   const { showToast } = useToast();
   const [tab, setTab] = useState("categories");
   const [categories, setCategories] = useState([]);
+  const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, limit: 15, totalOrders: 0, totalPages: 1 });
+  const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Create category state
+  // Create / edit category state
+  const [editingCatId, setEditingCatId] = useState(null);
   const [catName, setCatName] = useState("");
   const [catSlug, setCatSlug] = useState("");
   const [catDesc, setCatDesc] = useState("");
@@ -30,56 +34,91 @@ export default function AdminDashboard() {
   const [savingCat, setSavingCat] = useState(false);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
 
     async function fetchAdminData() {
       try {
-        const [catRes, orderRes] = await Promise.all([
-          api.get("/categories"),
+        const [catRes, prodRes, orderRes] = await Promise.all([
+          api.get("/categories", { signal: controller.signal }),
+          api.get("/products/seller/mine", { signal: controller.signal }),
           api.get("/orders/admin/orders", {
-            params: statusFilter ? { status: statusFilter } : {},
+            params: {
+              page,
+              limit: 15,
+              ...(statusFilter ? { status: statusFilter } : {}),
+            },
+            signal: controller.signal,
           }),
         ]);
-        if (!active) return;
         setCategories(catRes.data?.data || []);
+        setProducts(prodRes.data?.data?.products || []);
         setOrders(orderRes.data?.data || []);
+        setPagination(
+          orderRes.data?.pagination || { page: 1, limit: 15, totalOrders: 0, totalPages: 1 }
+        );
         setError("");
       } catch (err) {
-        if (!active) return;
+        if (err?.code === "ERR_CANCELED") return;
         setError(getErrorMessage(err, "Failed to load admin data"));
       } finally {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     }
 
     fetchAdminData();
     return () => {
-      active = false;
+      controller.abort();
     };
-  }, [statusFilter]);
+  }, [statusFilter, page]);
 
-  const handleCreateCategory = async (e) => {
+  const resetCategoryForm = () => {
+    setEditingCatId(null);
+    setCatName("");
+    setCatSlug("");
+    setCatDesc("");
+    setCatImage(null);
+  };
+
+  const startEditCategory = (cat) => {
+    setEditingCatId(cat._id);
+    setCatName(cat.name || "");
+    setCatSlug(cat.slug || "");
+    setCatDesc(cat.description || "");
+    setCatImage(null);
+  };
+
+  const handleSaveCategory = async (e) => {
     e.preventDefault();
     setSavingCat(true);
     try {
       const formData = new FormData();
       formData.append("name", catName.trim());
       if (catSlug.trim()) formData.append("slug", catSlug.trim());
-      if (catDesc.trim()) formData.append("description", catDesc.trim());
+      formData.append("description", catDesc.trim());
       if (catImage) formData.append("image", catImage);
 
-      const res = await api.post("/categories", formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
+      if (editingCatId) {
+        const res = await api.put(`/categories/${editingCatId}`, formData, {
+          headers: { "Content-Type": "multipart/form-data" },
+        });
+        const updated = res.data?.data;
+        setCategories((prev) =>
+          prev.map((c) => (c._id === editingCatId ? updated : c))
+        );
+        showToast("Category updated", "success");
+      } else {
+        const res = await api.post("/categories", formData, {
+          headers: { "Content-Type": "multipart/form-data" },
+        });
+        setCategories((prev) => [res.data?.data, ...prev]);
+        showToast("Category created", "success");
+      }
 
-      setCategories((prev) => [res.data?.data, ...prev]);
-      setCatName("");
-      setCatSlug("");
-      setCatDesc("");
-      setCatImage(null);
-      showToast("Category created", "success");
+      resetCategoryForm();
     } catch (err) {
-      showToast(getErrorMessage(err, "Failed to create category"), "error");
+      showToast(getErrorMessage(err, "Failed to save category"), "error");
     } finally {
       setSavingCat(false);
     }
@@ -89,9 +128,20 @@ export default function AdminDashboard() {
     try {
       await api.delete(`/categories/${categoryId}`);
       setCategories((prev) => prev.filter((c) => c._id !== categoryId));
+      if (editingCatId === categoryId) resetCategoryForm();
       showToast("Category deleted", "success");
     } catch (err) {
       showToast(getErrorMessage(err, "Failed to delete category"), "error");
+    }
+  };
+
+  const handleDeleteProduct = async (productId) => {
+    try {
+      await api.delete(`/products/${productId}`);
+      setProducts((prev) => prev.filter((p) => p._id !== productId));
+      showToast("Product deleted", "success");
+    } catch (err) {
+      showToast(getErrorMessage(err, "Failed to delete product"), "error");
     }
   };
 
@@ -123,7 +173,7 @@ export default function AdminDashboard() {
       <div className="section-header">
         <div>
           <h1 className="section-title" style={{ fontSize: "2rem" }}>Admin Console</h1>
-          <p className="section-subtitle">Manage storefront categories and oversee all platform orders</p>
+          <p className="section-subtitle">Manage storefront categories, catalog products, and platform orders</p>
         </div>
 
         <Link to="/admin/add-product" className="btn btn-primary">
@@ -142,10 +192,17 @@ export default function AdminDashboard() {
         </button>
         <button
           type="button"
+          className={`chip-btn ${tab === "products" ? "active" : ""}`}
+          onClick={() => setTab("products")}
+        >
+          All Products ({products.length})
+        </button>
+        <button
+          type="button"
           className={`chip-btn ${tab === "orders" ? "active" : ""}`}
           onClick={() => setTab("orders")}
         >
-          All Orders ({orders.length})
+          All Orders ({pagination.totalOrders || orders.length})
         </button>
       </div>
 
@@ -196,15 +253,25 @@ export default function AdminDashboard() {
                         </td>
                         <td><code>{cat.slug}</code></td>
                         <td style={{ textAlign: "right" }}>
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            style={{ color: "var(--danger)" }}
-                            onClick={() => handleDeleteCategory(cat._id)}
-                          >
-                            <FiTrash2 />
-                            Delete
-                          </button>
+                          <div style={{ display: "inline-flex", gap: "6px" }}>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => startEditCategory(cat)}
+                            >
+                              <FiEdit2 />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              style={{ color: "var(--danger)" }}
+                              onClick={() => handleDeleteCategory(cat._id)}
+                            >
+                              <FiTrash2 />
+                              Delete
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -214,9 +281,19 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          <form className="card" onSubmit={handleCreateCategory}>
+          <form className="card" onSubmit={handleSaveCategory}>
             <div className="card-body">
-              <h2 style={{ margin: "0 0 14px", fontSize: "1.18rem" }}>Create Category</h2>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
+                <h2 style={{ margin: 0, fontSize: "1.18rem" }}>
+                  {editingCatId ? "Edit Category" : "Create Category"}
+                </h2>
+                {editingCatId && (
+                  <button type="button" className="btn btn-outline btn-sm" onClick={resetCategoryForm}>
+                    <FiX />
+                    Cancel
+                  </button>
+                )}
+              </div>
 
               <div className="form-group">
                 <label className="form-label" htmlFor="cat-name">Name</label>
@@ -267,19 +344,102 @@ export default function AdminDashboard() {
 
               <button type="submit" className="btn btn-primary" style={{ width: "100%" }} disabled={savingCat}>
                 <FiPlus />
-                {savingCat ? "Creating..." : "Create Category"}
+                {savingCat
+                  ? "Saving..."
+                  : editingCatId
+                  ? "Update Category"
+                  : "Create Category"}
               </button>
             </div>
           </form>
         </div>
+      ) : tab === "products" ? (
+        <div className="card">
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th>Seller</th>
+                  <th>Category</th>
+                  <th>Price</th>
+                  <th>Stock</th>
+                  <th style={{ textAlign: "right" }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {products.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ textAlign: "center", color: "var(--text-muted)" }}>
+                      No active products found.
+                    </td>
+                  </tr>
+                ) : (
+                  products.map((product) => {
+                    const totalStock = (product.variants || []).reduce(
+                      (sum, v) => sum + (v.stock || 0),
+                      0
+                    );
+                    return (
+                      <tr key={product._id}>
+                        <td>
+                          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                            {product.images?.[0] && (
+                              <img
+                                src={getImageUrl(product.images[0])}
+                                alt={product.name}
+                                style={{ width: "42px", height: "42px", borderRadius: "8px", objectFit: "cover" }}
+                              />
+                            )}
+                            <Link to={`/product/${product._id}`} style={{ fontWeight: 600 }}>
+                              {product.name}
+                            </Link>
+                          </div>
+                        </td>
+                        <td>{product.seller?.username || "—"}</td>
+                        <td>{product.category?.name || "—"}</td>
+                        <td><strong>{formatCurrency(product.discountPrice ?? product.price)}</strong></td>
+                        <td>{totalStock} units</td>
+                        <td style={{ textAlign: "right" }}>
+                          <div style={{ display: "inline-flex", gap: "6px" }}>
+                            <Link to={`/admin/edit-product/${product._id}`} className="btn btn-outline btn-sm">
+                              <FiEdit2 />
+                              Edit
+                            </Link>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              style={{ color: "var(--danger)" }}
+                              onClick={() => handleDeleteProduct(product._id)}
+                            >
+                              <FiTrash2 />
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
       ) : (
         <div>
-          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "14px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", gap: "12px", flexWrap: "wrap" }}>
+            <span style={{ fontSize: "0.88rem", color: "var(--text-muted)" }}>
+              Showing page {pagination.page} of {Math.max(pagination.totalPages || 1, 1)} ({pagination.totalOrders || 0} total orders)
+            </span>
+
             <select
               className="form-control"
               style={{ maxWidth: "220px" }}
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
             >
               <option value="">All Statuses</option>
               <option value="PLACED">PLACED</option>
@@ -353,6 +513,27 @@ export default function AdminDashboard() {
               </table>
             </div>
           </div>
+
+          {(pagination.totalPages || 1) > 1 && (
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "14px" }}>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={page >= (pagination.totalPages || 1)}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Next
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

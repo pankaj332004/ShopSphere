@@ -64,11 +64,11 @@ export default function Navbar() {
 
           {user ? (
             <>
-              <span className="user-pill">
+              <Link to="/profile" className="user-pill" title="Account settings">
                 <FiUser />
                 <span>{user.username}</span>
                 <span className="role-tag">{user.role}</span>
-              </span>
+              </Link>
               <button type="button" className="btn btn-outline btn-sm" onClick={handleLogout}>
                 <FiLogOut />
                 Logout

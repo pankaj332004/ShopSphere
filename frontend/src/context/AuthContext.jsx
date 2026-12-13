@@ -56,6 +56,24 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  const updateProfile = async (payload) => {
+    const res = await api.patch("/users/me", payload);
+    const updatedUser = res.data?.data || null;
+    if (updatedUser) {
+      setUser(updatedUser);
+    }
+    return updatedUser;
+  };
+
+  const changePassword = async (payload) => {
+    const res = await api.patch("/users/change-password", payload);
+    const updatedUser = res.data?.data || null;
+    if (updatedUser) {
+      setUser(updatedUser);
+    }
+    return res.data;
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -65,6 +83,8 @@ export function AuthProvider({ children }) {
         register,
         logout,
         refreshUser,
+        updateProfile,
+        changePassword,
       }}
     >
       {children}
